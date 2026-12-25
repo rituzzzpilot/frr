@@ -91,6 +91,48 @@ static void adj_free(struct bgp_adj_out *adj)
 	XFREE(MTYPE_BGP_ADJ_OUT, adj);
 }
 
+static bool same_med_group(const struct bgp_path_info *a, const struct bgp_path_info *b)
+{
+	return aspath_cmp_left(a->attr->aspath, b->attr->aspath) ||
+	       aspath_cmp_left_confed(a->attr->aspath, b->attr->aspath);
+}
+
+static bool addpath_path_usable(const struct bgp *bgp, const struct bgp_path_info *pi)
+{
+	return pi && pi->peer && !BGP_PATH_HOLDDOWN(pi) &&
+	       (pi->peer == bgp->peer_self || CHECK_FLAG(pi->peer->sflags, PEER_STATUS_NSF_WAIT) ||
+		peer_established(pi->peer->connection));
+}
+
+/* With deterministic MED, a path must also tie its own group's winner.
+ * The overall comparison can skip MED across neighboring ASes.
+ */
+static bool addpath_equal_cost(struct bgp *bgp, struct bgp_dest *dest,
+			       struct bgp_path_info *pi, struct bgp_path_info *best,
+			       afi_t afi, safi_t safi)
+{
+	struct bgp_path_info *winner;
+
+	if (!addpath_path_usable(bgp, best) || !addpath_path_usable(bgp, pi) ||
+	    !bgp_path_info_equal_cost(bgp, pi, best, afi, safi))
+		return false;
+
+	if (!CHECK_FLAG(bgp->flags, BGP_FLAG_DETERMINISTIC_MED) ||
+	    CHECK_FLAG(pi->flags, BGP_PATH_DMED_SELECTED))
+		return true;
+
+	/* If the overall best also won this group, one result covers both. */
+	if (CHECK_FLAG(best->flags, BGP_PATH_DMED_SELECTED) && same_med_group(pi, best))
+		return true;
+
+	for (winner = bgp_dest_get_bgp_path_info(dest); winner; winner = winner->next)
+		if (CHECK_FLAG(winner->flags, BGP_PATH_DMED_SELECTED) &&
+		    addpath_path_usable(bgp, winner) && same_med_group(pi, winner))
+			return bgp_path_info_equal_cost(bgp, pi, winner, afi, safi);
+
+	return false;
+}
+
 static void
 subgrp_announce_addpath_best_selected(struct bgp_dest *dest,
 				      struct update_subgroup *subgrp)
@@ -100,6 +142,7 @@ subgrp_announce_addpath_best_selected(struct bgp_dest *dest,
 	struct peer *peer = SUBGRP_PEER(subgrp);
 	struct bgp_path_info *pi = NULL;
 	struct bgp_path_info *best = NULL;
+	bool equal_cost = peer->addpath_type[afi][safi] == BGP_ADDPATH_EQUAL_COST;
 	uint16_t paths_count = 0;
 	uint16_t paths_limit = peer->addpath_paths_limit[afi][safi].receive;
 
@@ -167,6 +210,15 @@ subgrp_announce_addpath_best_selected(struct bgp_dest *dest,
 
 		if (pi == best)
 			continue;
+
+		/* Like best-selected, keep the ID even when a path loses
+		 * eligibility. Explicitly withdraw its previous advertisement.
+		 */
+		if (equal_cost && (!paths_limit || paths_count < paths_limit) &&
+		    !addpath_equal_cost(peer->bgp, dest, pi, best, afi, safi)) {
+			subgroup_process_announce_selected(subgrp, NULL, dest, afi, safi, id);
+			continue;
+		}
 
 		/* No Paths-Limit involved */
 		if (!paths_limit) {

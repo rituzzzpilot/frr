@@ -2503,6 +2503,21 @@ Configuring Peers
 
    Configure BGP to calculate and send N best known paths to the neighbor.
 
+.. clicmd:: neighbor <A.B.C.D|X:X::X:X|WORD> addpath-tx-equal-cost-paths
+
+   This command is available only in the IPv4 and IPv6 unicast address
+   families.
+
+   Advertise the best path and all paths that remain tied with it after
+   comparing IGP cost.
+
+   If :clicmd:`bgp deterministic-med` is enabled, each additional path must
+   also tie with the best path from its neighboring AS through IGP cost.
+   This command leaves the deterministic MED setting unchanged.
+
+   Local ``maximum-paths`` does not limit these advertisements. Outbound policy
+   and the peer's negotiated path limit still apply.
+
 .. clicmd:: neighbor <A.B.C.D|X:X::X:X|WORD> disable-addpath-rx
 
    Do not accept additional paths from this neighbor.

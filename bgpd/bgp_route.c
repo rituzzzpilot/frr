@@ -985,13 +985,14 @@ static int bgp_path_info_cmp_distance(struct bgp *bgp, struct bgp_path_info *new
 	return -1;
 }
 
-/* Compare two bgp route entity.  If 'new' is preferable over 'exist' return 1.
+/* Normally return 1 if new is preferred. For equal-cost Add-Path,
+ * stop at IGP cost and report the tie via paths_eq.
  */
-int bgp_path_info_cmp(struct bgp *bgp, struct bgp_path_info *new,
-		      struct bgp_path_info *exist, int *paths_eq,
-		      struct bgp_maxpaths_cfg *mpath_cfg, bool debug,
-		      char *pfx_buf, afi_t afi, safi_t safi,
-		      enum bgp_path_selection_reason *reason)
+static int bgp_path_info_cmp_internal(struct bgp *bgp, struct bgp_path_info *new,
+				      struct bgp_path_info *exist, int *paths_eq,
+				      struct bgp_maxpaths_cfg *mpath_cfg, bool debug,
+				      char *pfx_buf, afi_t afi, safi_t safi,
+				      enum bgp_path_selection_reason *reason, bool stop_at_igp)
 {
 	const struct prefix *new_p;
 	struct attr *newattr, *existattr;
@@ -1655,6 +1656,14 @@ int bgp_path_info_cmp(struct bgp *bgp, struct bgp_path_info *new,
 	if (exist->extra)
 		existm = exist->extra->igpmetric;
 
+	/* Record the result before the cluster length check reuses newm/existm.
+	 * A deferred peer-type decision still breaks the tie.
+	 */
+	if (stop_at_igp) {
+		*paths_eq = peer_sort_ret < 0 && newm == existm;
+		return 0;
+	}
+
 	if (newm < existm) {
 		if (debug && peer_sort_ret < 0)
 			zlog_debug(
@@ -1991,6 +2000,26 @@ int bgp_path_info_cmp(struct bgp *bgp, struct bgp_path_info *new,
 	return 1;
 }
 
+int bgp_path_info_cmp(struct bgp *bgp, struct bgp_path_info *new,
+		      struct bgp_path_info *exist, int *paths_eq,
+		      struct bgp_maxpaths_cfg *mpath_cfg, bool debug,
+		      char *pfx_buf, afi_t afi, safi_t safi,
+		      enum bgp_path_selection_reason *reason)
+{
+	return bgp_path_info_cmp_internal(bgp, new, exist, paths_eq, mpath_cfg, debug, pfx_buf,
+					  afi, safi, reason, false);
+}
+
+bool bgp_path_info_equal_cost(struct bgp *bgp, struct bgp_path_info *pi,
+			      struct bgp_path_info *best, afi_t afi, safi_t safi)
+{
+	enum bgp_path_selection_reason reason;
+	int paths_eq;
+
+	bgp_path_info_cmp_internal(bgp, pi, best, &paths_eq, NULL, false, NULL, afi, safi,
+				   &reason, true);
+	return paths_eq;
+}
 
 int bgp_evpn_path_info_cmp(struct bgp *bgp, struct bgp_path_info *new,
 			   struct bgp_path_info *exist, int *paths_eq,

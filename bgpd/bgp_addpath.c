@@ -34,6 +34,13 @@ static const struct bgp_addpath_strategy_names strat_names[BGP_ADDPATH_MAX] = {
 		.type_json_name = "addpathTxBestSelectedPaths",
 		.id_json_name = "addpathTxIdBestSelected"
 	},
+	{
+		.config_name = "addpath-tx-equal-cost-paths",
+		.human_name = "Equal-Cost-Paths",
+		.human_description = "Advertise equal-cost paths via addpath",
+		.type_json_name = "addpathTxEqualCostPaths",
+		.id_json_name = "addpathTxIdEqualCostPaths"
+	},
 };
 
 static const struct bgp_addpath_strategy_names unknown_names = {
@@ -202,6 +209,8 @@ bool bgp_addpath_tx_path(enum bgp_addpath_strat strat, struct bgp_path_info *pi)
 		else
 			return false;
 	case BGP_ADDPATH_BEST_SELECTED:
+	case BGP_ADDPATH_EQUAL_COST:
+		/* Selection happens when announcing to the update subgroup. */
 		return true;
 	case BGP_ADDPATH_MAX:
 		return false;

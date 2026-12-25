@@ -10308,6 +10308,34 @@ ALIAS_HIDDEN(no_neighbor_addpath_tx_all_paths,
 	     NO_STR NEIGHBOR_STR NEIGHBOR_ADDR_STR2
 	     "Use addpath to advertise all paths to a neighbor\n")
 
+DEFPY(neighbor_addpath_tx_equal_cost, neighbor_addpath_tx_equal_cost_cmd,
+      "[no] neighbor <A.B.C.D|X:X::X:X|WORD>$neighbor addpath-tx-equal-cost-paths",
+      NO_STR
+      NEIGHBOR_STR
+      NEIGHBOR_ADDR_STR2
+      "Advertise paths tied with the best path through the IGP cost comparison\n")
+{
+	struct peer *peer = peer_and_group_lookup_vty(vty, neighbor);
+	afi_t afi = bgp_node_afi(vty);
+	safi_t safi = bgp_node_safi(vty);
+
+	if (!peer)
+		return CMD_WARNING_CONFIG_FAILED;
+
+	if (safi != SAFI_UNICAST || (afi != AFI_IP && afi != AFI_IP6)) {
+		vty_out(vty, "%% Equal-cost ADD-PATH is only supported for IPv4 and IPv6 unicast\n");
+		return CMD_WARNING_CONFIG_FAILED;
+	}
+	if (no && peer->addpath_type[afi][safi] != BGP_ADDPATH_EQUAL_COST) {
+		vty_out(vty, "%% Peer not configured for addpath-tx-equal-cost-paths\n");
+		return CMD_WARNING_CONFIG_FAILED;
+	}
+
+	bgp_addpath_set_peer_type(peer, afi, safi,
+				  no ? BGP_ADDPATH_NONE : BGP_ADDPATH_EQUAL_COST, 0);
+	return CMD_SUCCESS;
+}
+
 DEFPY (neighbor_addpath_tx_best_selected_paths,
        neighbor_addpath_tx_best_selected_paths_cmd,
        "neighbor <A.B.C.D|X:X::X:X|WORD>$neighbor addpath-tx-best-selected (1-6)$paths",
@@ -22429,6 +22457,9 @@ static void bgp_config_write_peer_af(struct vty *vty, struct bgp *bgp,
 					addr,
 					peer->addpath_best_selected[afi][safi]);
 			break;
+		case BGP_ADDPATH_EQUAL_COST:
+			vty_out(vty, "  neighbor %s addpath-tx-equal-cost-paths\n", addr);
+			break;
 		case BGP_ADDPATH_MAX:
 		case BGP_ADDPATH_NONE:
 			break;
@@ -24979,6 +25010,10 @@ void bgp_vty_init(void)
 	install_element(BGP_VPNV6_NODE, &no_neighbor_addpath_tx_all_paths_cmd);
 	install_element(BGP_EVPN_NODE, &neighbor_addpath_tx_all_paths_cmd);
 	install_element(BGP_EVPN_NODE, &no_neighbor_addpath_tx_all_paths_cmd);
+
+	/* "neighbor addpath-tx-equal-cost-paths" commands. */
+	install_element(BGP_IPV4_NODE, &neighbor_addpath_tx_equal_cost_cmd);
+	install_element(BGP_IPV6_NODE, &neighbor_addpath_tx_equal_cost_cmd);
 
 	/* "neighbor addpath-tx-best-selected" commands.*/
 	install_element(BGP_IPV4_NODE,

@@ -145,6 +145,14 @@ static void conf_copy(struct peer *dst, struct peer *src, afi_t afi,
 	dst->afc_nego[afi][safi] = src->afc_nego[afi][safi];
 	dst->orf_plist[afi][safi] = src->orf_plist[afi][safi];
 	dst->addpath_type[afi][safi] = src->addpath_type[afi][safi];
+	/* Labeled unicast shares the unicast strategy and Path IDs. Keep
+	 * both the subgroup key and the ID lookup on the same strategy.
+	 */
+	if (safi == SAFI_LABELED_UNICAST &&
+	    src->addpath_type[afi][SAFI_UNICAST] == BGP_ADDPATH_EQUAL_COST) {
+		dst->addpath_type[afi][safi] = BGP_ADDPATH_EQUAL_COST;
+		dst->addpath_type[afi][SAFI_UNICAST] = BGP_ADDPATH_EQUAL_COST;
+	}
 	dst->addpath_best_selected[afi][safi] =
 		src->addpath_best_selected[afi][safi];
 	dst->addpath_paths_limit[afi][safi] =
